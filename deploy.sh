@@ -1,6 +1,12 @@
+bash
 #!/usr/bin/env bash
 
 set -Eeuo pipefail
+
+# =========================================================
+# HireFlow Kubernetes Deployment Script
+# Owner: vishwajeet937
+# =========================================================
 
 NAMESPACE="hireflow"
 
@@ -40,12 +46,16 @@ success() {
 }
 
 warn() {
-    echo -e "${YELLOW}⚠ $*${NC}"
+    echo -e "${YELLOW}⚠️ $*${NC}"
 }
 
 fail() {
     echo -e "${RED}✗ $*${NC}"
 }
+
+# =========================================================
+# DIAGNOSTICS
+# =========================================================
 
 show_diagnostics() {
     echo
@@ -155,6 +165,10 @@ show_resource_diagnostics() {
         -n "${NAMESPACE}" 2>/dev/null || true
 }
 
+# =========================================================
+# POD FUNCTIONS
+# =========================================================
+
 get_pod_by_label() {
     local label="$1"
 
@@ -173,6 +187,7 @@ wait_for_pod() {
     local pod_name=""
 
     while (( elapsed < timeout )); do
+
         pod_name="$(get_pod_by_label "${label}")"
 
         if [[ -n "${pod_name}" ]]; then
@@ -186,6 +201,10 @@ wait_for_pod() {
 
     return 1
 }
+
+# =========================================================
+# PVC FUNCTIONS
+# =========================================================
 
 wait_for_pvc() {
     local pvc_name="$1"
@@ -224,6 +243,10 @@ wait_for_pvc() {
     return 1
 }
 
+# =========================================================
+# DEPLOYMENT FUNCTIONS
+# =========================================================
+
 wait_for_deployment() {
     local deployment="$1"
     local timeout="${2:-180}"
@@ -244,6 +267,10 @@ wait_for_ingress_controller() {
         --timeout="${timeout}s"
 }
 
+# =========================================================
+# ERROR HANDLER
+# =========================================================
+
 on_error() {
     local exit_code=$?
 
@@ -262,11 +289,20 @@ on_error() {
 
 trap on_error ERR
 
+# =========================================================
+# START
+# =========================================================
+
 echo
 echo "========================================================="
 echo "              HireFlow Kubernetes Deployment"
+echo "                 vishwajeet937"
 echo "========================================================="
 echo
+
+# =========================================================
+# CHECK KUBECTL
+# =========================================================
 
 CURRENT_STEP="checking kubectl"
 
@@ -277,11 +313,16 @@ fi
 
 success "kubectl found."
 
+# =========================================================
+# CHECK KUBERNETES CONNECTION
+# =========================================================
+
 CURRENT_STEP="checking Kubernetes connection"
 
 log "Checking Kubernetes cluster..."
 
 if ! kubectl cluster-info >/dev/null 2>&1; then
+
     fail "Cannot connect to Kubernetes cluster."
 
     echo
@@ -292,6 +333,10 @@ if ! kubectl cluster-info >/dev/null 2>&1; then
 fi
 
 success "Kubernetes cluster is reachable."
+
+# =========================================================
+# CHECK NODES
+# =========================================================
 
 CURRENT_STEP="checking Kubernetes nodes"
 
@@ -315,14 +360,20 @@ NOT_READY_NODES="$(
 )"
 
 if [[ -n "${NOT_READY_NODES}" ]]; then
+
     fail "Some Kubernetes nodes are not Ready:"
     echo "${NOT_READY_NODES}"
+
     exit 1
 fi
 
 success "All Kubernetes nodes are Ready."
 
 kubectl get nodes -o wide
+
+# =========================================================
+# CHECK MANIFEST FILES
+# =========================================================
 
 CURRENT_STEP="checking manifest files"
 
@@ -336,24 +387,38 @@ for file in "${FILES[@]}"; do
     fi
 
     success "Found ${file}"
+
 done
+
+# =========================================================
+# CREATE NAMESPACE
+# =========================================================
 
 CURRENT_STEP="creating namespace"
 
 log "Creating namespace..."
 
-kubectl apply -f k8s/namespace.yaml
+kubectl apply \
+    -f k8s/namespace.yaml
 
 if kubectl wait \
     --for=jsonpath='{.status.phase}'=Active \
     "namespace/${NAMESPACE}" \
     --timeout=60s >/dev/null 2>&1
 then
+
     success "Namespace ${NAMESPACE} is ready."
+
 else
+
     fail "Namespace ${NAMESPACE} did not become ready."
     exit 1
+
 fi
+
+# =========================================================
+# LOCAL PATH STORAGE
+# =========================================================
 
 CURRENT_STEP="checking local-path storage provisioner"
 
@@ -375,6 +440,10 @@ else
     success "Local Path Provisioner manifest applied."
 
 fi
+
+# =========================================================
+# WAIT LOCAL PATH
+# =========================================================
 
 CURRENT_STEP="waiting for local-path provisioner"
 
@@ -406,7 +475,12 @@ else
         | tail -40 || true
 
     exit 1
+
 fi
+
+# =========================================================
+# VERIFY STORAGE CLASS
+# =========================================================
 
 CURRENT_STEP="verifying storage class"
 
@@ -415,7 +489,6 @@ log "Verifying StorageClass ${STORAGE_CLASS}..."
 if ! kubectl get storageclass "${STORAGE_CLASS}" >/dev/null 2>&1; then
 
     fail "StorageClass ${STORAGE_CLASS} is unavailable."
-
     exit 1
 
 fi
@@ -423,6 +496,10 @@ fi
 success "StorageClass ${STORAGE_CLASS} is available."
 
 kubectl get storageclass "${STORAGE_CLASS}"
+
+# =========================================================
+# VALIDATE MANIFESTS
+# =========================================================
 
 CURRENT_STEP="validating Kubernetes manifests"
 
@@ -449,7 +526,6 @@ for file in "${VALIDATION_FILES[@]}"; do
     then
 
         fail "Invalid Kubernetes manifest: ${file}"
-
         exit 1
 
     fi
@@ -457,6 +533,10 @@ for file in "${VALIDATION_FILES[@]}"; do
     success "Validated ${file}"
 
 done
+
+# =========================================================
+# DATABASE SECRET
+# =========================================================
 
 CURRENT_STEP="creating database secret"
 
@@ -475,10 +555,13 @@ then
 else
 
     fail "Database Secret was not created."
-
     exit 1
 
 fi
+
+# =========================================================
+# DATABASE PVC
+# =========================================================
 
 CURRENT_STEP="creating database PVC"
 
@@ -490,6 +573,10 @@ kubectl apply \
 
 success "Database PVC created/updated."
 
+# =========================================================
+# DATABASE DEPLOYMENT
+# =========================================================
+
 CURRENT_STEP="deploying database"
 
 log "Deploying database..."
@@ -499,6 +586,10 @@ kubectl apply \
     -f k8s/database-deployment.yaml
 
 success "Database Deployment created/updated."
+
+# =========================================================
+# WAIT DATABASE POD
+# =========================================================
 
 CURRENT_STEP="waiting for database pod"
 
@@ -512,7 +603,9 @@ else
 
     fail "Database Pod was not created."
 
-    show_resource_diagnostics "deployment" "database"
+    show_resource_diagnostics \
+        "deployment" \
+        "database"
 
     exit 1
 
@@ -522,6 +615,10 @@ kubectl get pods \
     -n "${NAMESPACE}" \
     -l app=database \
     -o wide
+
+# =========================================================
+# WAIT DATABASE PVC
+# =========================================================
 
 CURRENT_STEP="waiting for database PVC"
 
@@ -563,6 +660,10 @@ else
 
 fi
 
+# =========================================================
+# WAIT DATABASE ROLLOUT
+# =========================================================
+
 CURRENT_STEP="waiting for database rollout"
 
 log "Waiting for database rollout..."
@@ -602,6 +703,10 @@ else
 
 fi
 
+# =========================================================
+# DATABASE SERVICE
+# =========================================================
+
 CURRENT_STEP="creating database service"
 
 log "Creating database service..."
@@ -621,10 +726,13 @@ then
 else
 
     fail "Database service was not created."
-
     exit 1
 
 fi
+
+# =========================================================
+# BACKEND
+# =========================================================
 
 CURRENT_STEP="deploying backend"
 
@@ -635,6 +743,10 @@ kubectl apply \
     -f k8s/backend-deployment.yaml
 
 success "Backend Deployment created/updated."
+
+# =========================================================
+# WAIT BACKEND
+# =========================================================
 
 CURRENT_STEP="waiting for backend rollout"
 
@@ -676,6 +788,10 @@ else
 
 fi
 
+# =========================================================
+# BACKEND SERVICE
+# =========================================================
+
 CURRENT_STEP="creating backend service"
 
 log "Creating backend service..."
@@ -695,10 +811,13 @@ then
 else
 
     fail "Backend service was not created."
-
     exit 1
 
 fi
+
+# =========================================================
+# FRONTEND
+# =========================================================
 
 CURRENT_STEP="deploying frontend"
 
@@ -709,6 +828,10 @@ kubectl apply \
     -f k8s/frontend-deployment.yaml
 
 success "Frontend Deployment created/updated."
+
+# =========================================================
+# WAIT FRONTEND
+# =========================================================
 
 CURRENT_STEP="waiting for frontend rollout"
 
@@ -750,6 +873,10 @@ else
 
 fi
 
+# =========================================================
+# FRONTEND SERVICE
+# =========================================================
+
 CURRENT_STEP="creating frontend service"
 
 log "Creating frontend service..."
@@ -769,10 +896,13 @@ then
 else
 
     fail "Frontend service was not created."
-
     exit 1
 
 fi
+
+# =========================================================
+# NGINX INGRESS CONTROLLER
+# =========================================================
 
 CURRENT_STEP="installing nginx ingress controller"
 
@@ -794,6 +924,10 @@ else
     success "NGINX Ingress Controller manifest applied."
 
 fi
+
+# =========================================================
+# WAIT NGINX
+# =========================================================
 
 CURRENT_STEP="waiting for nginx ingress controller"
 
@@ -828,6 +962,10 @@ else
 
 fi
 
+# =========================================================
+# VERIFY INGRESS CLASS
+# =========================================================
+
 CURRENT_STEP="verifying nginx ingress class"
 
 log "Verifying IngressClass ${INGRESS_CLASS}..."
@@ -846,6 +984,10 @@ success "IngressClass ${INGRESS_CLASS} is available."
 
 kubectl get ingressclass "${INGRESS_CLASS}"
 
+# =========================================================
+# VERIFY NGINX SERVICE
+# =========================================================
+
 CURRENT_STEP="checking nginx ingress service"
 
 log "Checking NGINX Ingress Service..."
@@ -856,7 +998,6 @@ if ! kubectl get svc \
 then
 
     fail "NGINX Ingress Controller Service was not created."
-
     exit 1
 
 fi
@@ -867,6 +1008,10 @@ kubectl get svc \
     ingress-nginx-controller \
     -n ingress-nginx
 
+# =========================================================
+# CREATE APPLICATION INGRESS
+# =========================================================
+
 CURRENT_STEP="creating ingress"
 
 log "Creating ingress..."
@@ -876,6 +1021,10 @@ kubectl apply \
     -f k8s/ingress.yaml
 
 success "Ingress is created."
+
+# =========================================================
+# CHECK APPLICATION INGRESS
+# =========================================================
 
 CURRENT_STEP="checking ingress"
 
@@ -890,10 +1039,13 @@ then
 else
 
     fail "Frontend Ingress was not created."
-
     exit 1
 
 fi
+
+# =========================================================
+# FINAL HEALTH CHECK
+# =========================================================
 
 CURRENT_STEP="checking final application health"
 
@@ -928,6 +1080,10 @@ else
     exit 1
 
 fi
+
+# =========================================================
+# FINAL OUTPUT
+# =========================================================
 
 echo
 echo "========================================================="
@@ -993,4 +1149,3 @@ echo
 echo "========================================================="
 success "HireFlow deployment completed successfully."
 echo "========================================================="
-echo
