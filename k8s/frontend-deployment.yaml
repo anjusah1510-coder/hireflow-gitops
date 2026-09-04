@@ -19,7 +19,7 @@ spec:
     spec:
       containers:
         - name: frontend
-          image: ghcr.io/anjusah1510-coder/hireflow-frontend:build-22
+          image: ghcr.io/anjusah1510-coder/hireflow-frontend:build-1
           imagePullPolicy: IfNotPresent
 
           ports:

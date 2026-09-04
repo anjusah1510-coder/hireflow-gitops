@@ -19,7 +19,7 @@ spec:
     spec:
       containers:
         - name: backend
-          image: ghcr.io/anjusah1510-coder/hireflow-backend:build-22
+          image: ghcr.io/anjusah1510-coder/hireflow-backend:build-1
           imagePullPolicy: IfNotPresent
 
           ports:
